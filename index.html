@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fitness Tracker – Calculator</title>
+<style>
+:root{--bg:#f2f4f3;--card:#fff;--ink:#16211d;--mute:#5d6b65;--line:#d9dfdc;--acc:#0f6b57;--acc-ink:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#111715;--card:#1a2320;--ink:#e8eeeb;--mute:#93a39b;--line:#2c3834;--acc:#4cc2a4;--acc-ink:#0b1713}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.5rem;margin:8px 0 2px}
+h2{font-size:1.05rem;margin:0 0 12px}
+p.sub{color:var(--mute);margin:0 0 20px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:block;font-size:.85rem;color:var(--mute)}
+input,select{width:100%;margin-top:4px;padding:10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px}
+input:focus,select:focus{outline:2px solid var(--acc);outline-offset:1px}
+.full{grid-column:1/-1}
+.hint{font-size:.78rem;color:var(--mute);margin-top:2px}
+.big{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.big div{flex:1 1 120px;background:var(--acc);color:var(--acc-ink);border-radius:8px;padding:12px}
+.big b{display:block;font-size:1.6rem;line-height:1.1}
+.big span{font-size:.8rem;opacity:.9}
+table{width:100%;border-collapse:collapse}
+td{padding:7px 0;border-bottom:1px solid var(--line)}
+td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+tr:last-child td{border-bottom:0}
+.note{color:var(--mute);font-size:.8rem;margin-top:10px}
+.empty{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>Calculator</h1>
+<p class="sub">Enter your numbers. Results update as you type, and your inputs are saved on this device.</p>
+
+<section>
+<h2>Your details</h2>
+<div class="grid">
+<label>Sex<select id="sex"><option value="m">Male</option><option value="f">Female</option></select></label>
+<label>Age<input id="age" type="number" inputmode="decimal" value="25"></label>
+<label>Height (cm)<input id="height" type="number" inputmode="decimal" value="172"></label>
+<label>Weight (kg)<input id="weight" type="number" inputmode="decimal" placeholder="e.g. 70"></label>
+<label class="full">Body fat % (optional)<input id="bf" type="number" inputmode="decimal" placeholder="Leave blank if unknown">
+<span class="hint">With body fat %, the Katch-McArdle and Cunningham formulas switch on.</span></label>
+<label class="full">Activity level
+<select id="act">
+<option value="1.2">Sedentary: desk job, little exercise</option>
+<option value="1.375">Light: exercise 1–3 days/week</option>
+<option value="1.55" selected>Moderate: exercise 3–5 days/week</option>
+<option value="1.725">High: exercise 6–7 days/week</option>
+<option value="1.9">Very high: hard training plus physical job</option>
+</select></label>
+</div>
+</section>
+
+<section>
+<h2>Your goal</h2>
+<div class="grid">
+<label>Goal<select id="goal"><option value="-500">Lose fat (−500 kcal)</option><option value="0">Maintain</option><option value="300">Build muscle (+300 kcal)</option></select></label>
+<label>Adjustment (kcal)<input id="adj" type="number" inputmode="decimal" value="-500"></label>
+<label>Protein (g per kg)<input id="pmult" type="number" step="0.1" inputmode="decimal" value="2.0">
+<span class="hint" id="pbasis">Applied to body weight</span></label>
+<label>Meals per day<input id="meals" type="number" inputmode="decimal" value="4"></label>
+<label>Fat (% of calories)<input id="fatpct" type="number" inputmode="decimal" value="25"></label>
+<label>Fat minimum (g per kg)<input id="fatmin" type="number" step="0.1" inputmode="decimal" value="0.6"></label>
+</div>
+</section>
+
+<div id="out"><p class="empty">Enter your weight to see your results.</p></div>
+
+<p class="note">These are estimates, not medical advice. Check with a doctor or dietitian before big changes to your diet.</p>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const ids=["sex","age","height","weight","bf","act","goal","adj","pmult","meals","fatpct","fatmin"];
+const r=n=>Math.round(n).toLocaleString("en-US");
+const r1=n=>(Math.round(n*10)/10).toLocaleString("en-US");
+
+try{const s=JSON.parse(localStorage.getItem("ft-calc")||"{}");ids.forEach(i=>{if(s[i]!==undefined)$(i).value=s[i]})}catch(e){}
+
+function row(a,b){return "<tr><td>"+a+"</td><td>"+b+"</td></tr>"}
+
+function calc(){
+  try{localStorage.setItem("ft-calc",JSON.stringify(Object.fromEntries(ids.map(i=>[i,$(i).value]))))}catch(e){}
+  const v=i=>parseFloat($(i).value);
+  const male=$("sex").value==="m",age=v("age"),h=v("height"),w=v("weight"),bf=v("bf");
+  const out=$("out");
+  if(!(w>0)||!(h>0)||!(age>0)){out.innerHTML='<p class="empty">Enter your weight to see your results.</p>';return}
+  const hasBF=bf>0&&bf<70;
+  const lbm=hasBF?w*(1-bf/100):null;
+  $("pbasis").textContent=hasBF?"Applied to lean body mass":"Applied to body weight";
+
+  const mifflin=10*w+6.25*h-5*age+(male?5:-161);
+  const katch=hasBF?370+21.6*lbm:null;
+  const cunn=hasBF?500+22*lbm:null;
+  const bmr=hasBF?katch:mifflin;
+  const bmrName=hasBF?"Katch-McArdle":"Mifflin-St Jeor";
+  const tdee=bmr*v("act");
+  const adj=v("adj")||0;
+  const kcal=tdee+adj;
+
+  const pbase=hasBF?lbm:w;
+  const protein=pbase*(v("pmult")||0);
+  const fatFloor=w*(v("fatmin")||0);
+  const fat=Math.max(fatFloor,kcal*((v("fatpct")||0)/100)/9);
+  const carbs=(kcal-protein*4-fat*9)/4;
+
+  const meals=Math.max(1,Math.round(v("meals")||1));
+  const perMeal=protein/meals;
+  const leu=perMeal*0.09; // ~9% of protein is leucine (typical mixed sources)
+  const leuOK=leu>=2.5;
+  const weekly=adj*7/7700;
+
+  let h2="";
+  h2+='<section><h2>Daily target</h2><div class="big">'
+    +'<div><b>'+r(kcal)+'</b><span>calories</span></div>'
+    +'<div><b>'+r(protein)+' g</b><span>protein</span></div>'
+    +'<div><b>'+r(Math.max(carbs,0))+' g</b><span>carbs</span></div>'
+    +'<div><b>'+r(fat)+' g</b><span>fat</span></div></div>';
+  if(carbs<0)h2+='<p class="note">Protein and fat use up all your calories, so carbs hit zero. Lower the protein multiplier or the deficit.</p>';
+  h2+='</section>';
+
+  h2+='<section><h2>Energy</h2><table>'
+    +row("Mifflin-St Jeor BMR",r(mifflin)+" kcal")
+    +(hasBF?row("Katch-McArdle BMR",r(katch)+" kcal"):"")
+    +(hasBF?row("Cunningham RMR",r(cunn)+" kcal"):"")
+    +row("BMR used ("+bmrName+")",r(bmr)+" kcal")
+    +row("TDEE",r(tdee)+" kcal")
+    +row("Surplus / deficit",(adj>0?"+":"")+r(adj)+" kcal")
+    +row("Expected change",(weekly>0?"+":"")+r1(weekly)+" kg/week")
+    +'</table>'
+    +(hasBF?"":'<p class="note">Add your body fat % to see Katch-McArdle and Cunningham, which are usually more accurate for lifters.</p>')
+    +'</section>';
+
+  h2+='<section><h2>Body composition</h2><table>'
+    +(hasBF?row("Lean body mass",r1(lbm)+" kg")+row("Fat mass",r1(w-lbm)+" kg"):row("Lean body mass","needs body fat %"))
+    +'</table></section>';
+
+  h2+='<section><h2>Protein per meal</h2><table>'
+    +row("Lean-mass protein scaling",r(protein)+" g/day")
+    +row("Protein per meal ("+meals+" meals)",r(perMeal)+" g")
+    +row("Estimated leucine per meal",r1(leu)+" g")
+    +row("Leucine threshold (2.5 g)",leuOK?"Met":"Not met")
+    +'</table>'
+    +(leuOK?"":'<p class="note">Try fewer, larger meals so each one reaches about 28 g of protein.</p>')
+    +'</section>';
+
+  h2+='<section><h2>Fat and carbs</h2><table>'
+    +row("Essential fat minimum",r(fatFloor)+" g")
+    +row("Fat allocated",r(fat)+" g ("+r(fat*9/kcal*100)+"% of calories)")
+    +row("Residual carbs","= (calories − protein×4 − fat×9) ÷ 4")
+    +row("Carbs",r(Math.max(carbs,0))+" g")
+    +'</table></section>';
+  out.innerHTML=h2;
+}
+$("goal").addEventListener("change",()=>{$("adj").value=$("goal").value;calc()});
+ids.forEach(i=>$(i).addEventListener("input",calc));
+calc();
+</script>
+</body>
+</html>
