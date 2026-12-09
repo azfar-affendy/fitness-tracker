@@ -30,10 +30,25 @@ td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600
 tr:last-child td{border-bottom:0}
 .note{color:var(--mute);font-size:.8rem;margin-top:10px}
 .empty{color:var(--mute)}
+nav{display:flex;gap:6px;margin-bottom:12px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:5}
+nav button{flex:1;padding:10px 4px;font:inherit;font-size:.9rem;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;cursor:pointer}
+nav button[aria-selected="true"]{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+.btn{width:100%;margin-top:14px;padding:12px;font:inherit;font-weight:600;color:var(--acc-ink);background:var(--acc);border:0;border-radius:8px;cursor:pointer}
+.btn.alt{background:transparent;color:var(--acc);border:1px solid var(--acc);margin-top:8px}
+.btn:disabled{opacity:.5}
+#msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:90%;padding:10px 16px;border-radius:8px;background:var(--ink);color:var(--bg);font-size:.9rem;display:none;z-index:10}
+.tab{display:none}.tab.on{display:block}
 </style>
 </head>
 <body>
 <main>
+<nav role="tablist">
+<button data-tab="calc" aria-selected="true">Calculator</button>
+<button data-tab="daily" aria-selected="false">Daily</button>
+<button data-tab="workout" aria-selected="false">Workout</button>
+<button data-tab="settings" aria-selected="false">Settings</button>
+</nav>
+<div id="tab-calc" class="tab on">
 <h1>Calculator</h1>
 <p class="sub">Enter your numbers. Results update as you type, and your inputs are saved on this device.</p>
 
@@ -73,6 +88,54 @@ tr:last-child td{border-bottom:0}
 <div id="out"><p class="empty">Enter your weight to see your results.</p></div>
 
 <p class="note">These are estimates, not medical advice. Check with a doctor or dietitian before big changes to your diet.</p>
+</div>
+
+<div id="tab-daily" class="tab">
+<h1>Daily log</h1>
+<p class="sub">Saves one row to your Daily_Log sheet.</p>
+<section>
+<div class="grid">
+<label class="full">Date<input id="d-date" type="date"></label>
+<label>Weight (kg)<input id="d-weight" type="number" step="0.1" inputmode="decimal"></label>
+<label>Body fat %<input id="d-bf" type="number" step="0.1" inputmode="decimal"></label>
+<label>Calories eaten<input id="d-kcal" type="number" inputmode="decimal"></label>
+<label>Protein (g)<input id="d-p" type="number" inputmode="decimal"></label>
+<label>Carbs (g)<input id="d-c" type="number" inputmode="decimal"></label>
+<label>Fat (g)<input id="d-f" type="number" inputmode="decimal"></label>
+<label class="full">Workout notes<input id="d-notes" type="text"></label>
+</div>
+<button class="btn" id="d-save">Save daily log</button>
+</section>
+</div>
+
+<div id="tab-workout" class="tab">
+<h1>Workout log</h1>
+<p class="sub">Saves one set per row to your Workout_Log sheet.</p>
+<section>
+<div class="grid">
+<label class="full">Date<input id="w-date" type="date"></label>
+<label class="full">Exercise<select id="w-ex"><option value="">Load exercises first</option></select></label>
+<label>Set #<input id="w-set" type="number" inputmode="decimal" value="1"></label>
+<label>Weight (kg)<input id="w-kg" type="number" step="0.5" inputmode="decimal"></label>
+<label>Reps<input id="w-reps" type="number" inputmode="decimal"></label>
+<label>Notes<input id="w-notes" type="text"></label>
+</div>
+<button class="btn" id="w-save">Save set</button>
+<button class="btn alt" id="w-reload">Reload exercises and recent sets</button>
+</section>
+<section><h2>Recent sets</h2><div id="w-recent" class="empty">Nothing loaded yet.</div></section>
+</div>
+
+<div id="tab-settings" class="tab">
+<h1>Settings</h1>
+<p class="sub">Stored only in this browser. Never put these in files on GitHub.</p>
+<section>
+<label>Apps Script web app URL<input id="s-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off"></label>
+<label style="margin-top:12px">Password<input id="s-key" type="password" autocomplete="off"></label>
+<button class="btn" id="s-save">Save and test connection</button>
+</section>
+</div>
+<div id="msg" role="status"></div>
 </main>
 
 <script>
@@ -161,6 +224,86 @@ function calc(){
 $("goal").addEventListener("change",()=>{$("adj").value=$("goal").value;calc()});
 ids.forEach(i=>$(i).addEventListener("input",calc));
 calc();
+
+/* ---------- Tabs ---------- */
+document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>{
+  document.querySelectorAll("nav button").forEach(x=>x.setAttribute("aria-selected",x===b));
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on",t.id==="tab-"+b.dataset.tab));
+  if(b.dataset.tab==="workout"&&!exLoaded)loadWorkoutData().catch(e=>toast(e.message==="Failed to fetch"?"Could not reach your sheet. Check Settings.":e.message));
+}));
+
+/* ---------- Connection ---------- */
+let conn={url:"",key:""};
+try{conn=JSON.parse(localStorage.getItem("ft-conn"))||conn}catch(e){}
+$("s-url").value=conn.url;$("s-key").value=conn.key;
+let exLoaded=false,msgTimer;
+function toast(t){const m=$("msg");m.textContent=t;m.style.display="block";clearTimeout(msgTimer);msgTimer=setTimeout(()=>m.style.display="none",3500)}
+const today=()=>new Date().toLocaleDateString("en-CA");
+$("d-date").value=today();$("w-date").value=today();
+
+async function getRows(sheet){
+  if(!conn.url||!conn.key)throw new Error("Add your URL and password in Settings first.");
+  const res=await fetch(conn.url+"?key="+encodeURIComponent(conn.key)+"&sheet="+encodeURIComponent(sheet));
+  const d=await res.json();
+  if(d.error)throw new Error(d.error==="wrong password"?"Wrong password. Check Settings.":"Sheet not found: "+sheet);
+  return d.rows;
+}
+async function addRow(sheet,row){
+  if(!conn.url||!conn.key)throw new Error("Add your URL and password in Settings first.");
+  const res=await fetch(conn.url,{method:"POST",body:JSON.stringify({key:conn.key,sheet:sheet,row:row})});
+  const d=await res.json();
+  if(d.error)throw new Error(d.error==="wrong password"?"Wrong password. Check Settings.":"Sheet not found: "+sheet);
+}
+async function guard(btn,fn){
+  btn.disabled=true;
+  try{await fn()}catch(e){toast(e.message&&e.message!=="Failed to fetch"?e.message:"Could not reach your sheet. Check your connection and Settings.")}
+  btn.disabled=false;
+}
+
+$("s-save").addEventListener("click",()=>guard($("s-save"),async()=>{
+  conn={url:$("s-url").value.trim(),key:$("s-key").value};
+  try{localStorage.setItem("ft-conn",JSON.stringify(conn))}catch(e){}
+  await getRows("Daily_Log");
+  toast("Connected. Your sheet is reachable.");
+}));
+
+/* ---------- Daily log ---------- */
+const num=id=>{const v=$(id).value;return v===""?"":Number(v)};
+$("d-save").addEventListener("click",()=>guard($("d-save"),async()=>{
+  if(!$("d-date").value)throw new Error("Pick a date.");
+  if($("d-weight").value===""&&$("d-kcal").value==="")throw new Error("Enter at least your weight or calories.");
+  await addRow("Daily_Log",[$("d-date").value,num("d-weight"),num("d-bf"),num("d-kcal"),num("d-p"),num("d-c"),num("d-f"),$("d-notes").value]);
+  ["d-weight","d-bf","d-kcal","d-p","d-c","d-f","d-notes"].forEach(i=>$(i).value="");
+  toast("Daily log saved.");
+}));
+
+/* ---------- Workout log ---------- */
+async function loadWorkoutData(){
+  const rows=await getRows("Exercises");
+  const list=rows.slice(1).map(r=>r[0]).filter(Boolean).sort((a,b)=>a.localeCompare(b));
+  const sel=$("w-ex"),prev=sel.value;
+  sel.innerHTML='<option value="">Choose exercise</option>'+list.map(x=>'<option></option>').join("");
+  list.forEach((x,i)=>{sel.options[i+1].value=x;sel.options[i+1].textContent=x});
+  if(list.includes(prev))sel.value=prev;
+  exLoaded=true;
+  const log=await getRows("Workout_Log");
+  const recent=log.slice(1).filter(r=>r[1]).slice(-10).reverse();
+  $("w-recent").innerHTML=recent.length?"<table>"+recent.map(r=>
+    "<tr><td>"+esc(r[0])+" · "+esc(r[1])+"</td><td>"+esc(r[3])+" kg × "+esc(r[4])+"</td></tr>").join("")+"</table>":"No sets yet.";
+}
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+$("w-reload").addEventListener("click",()=>guard($("w-reload"),loadWorkoutData));
+
+$("w-save").addEventListener("click",()=>guard($("w-save"),async()=>{
+  if(!$("w-date").value)throw new Error("Pick a date.");
+  if(!$("w-ex").value)throw new Error("Choose an exercise.");
+  if($("w-kg").value===""||$("w-reps").value==="")throw new Error("Enter weight and reps.");
+  await addRow("Workout_Log",[$("w-date").value,$("w-ex").value,num("w-set"),num("w-kg"),num("w-reps"),$("w-notes").value]);
+  $("w-set").value=(Number($("w-set").value)||0)+1;
+  $("w-reps").value="";$("w-notes").value="";
+  toast("Set saved.");
+  loadWorkoutData().catch(()=>{});
+}));
 </script>
 </body>
 </html>
